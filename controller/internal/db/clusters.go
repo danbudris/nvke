@@ -87,6 +87,18 @@ const (
 	ControlPlaneEndpointTypeExternal ControlPlaneEndpointType = "External"
 )
 
+// SharedMaterialMode says how a cluster's control-plane nodes get the shared
+// CA and service-account keys. It is set at creation and never changes.
+type SharedMaterialMode string
+
+const (
+	// SharedMaterialModeLegacy distributes the keys with kubeadm
+	// --upload-certs. Pre-existing and adopted clusters have it.
+	SharedMaterialModeLegacy SharedMaterialMode = "legacy"
+	// SharedMaterialModeSealed relays the keys sealed to each joining node.
+	SharedMaterialModeSealed SharedMaterialMode = "sealed"
+)
+
 type Cluster struct {
 	ID                    uuid.UUID  `bun:"type:uuid,pk,default:gen_random_uuid()"`
 	Name                  string     `bun:"type:text,notnull"`
@@ -139,6 +151,10 @@ type Cluster struct {
 	// ControlPlaneEndpointPort is the resolved port of that endpoint. Zero when
 	// ControlPlaneEndpointType is empty.
 	ControlPlaneEndpointPort int `bun:"control_plane_endpoint_port,type:integer,nullzero"`
+
+	// SharedMaterialMode is set only at creation. Empty on insert stores the
+	// column default, legacy.
+	SharedMaterialMode SharedMaterialMode `bun:"shared_material_mode,type:text,notnull,default:'legacy'"`
 }
 
 // ClusterSpireServer is a SPIRE server address requested for a cluster's
