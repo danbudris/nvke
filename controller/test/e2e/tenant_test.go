@@ -118,7 +118,7 @@ var _ = DescribeTableSubtree("NVKE with backend", withNicoVMSReleaseEntries(
 		options:  nvke.Options{Provision: 10 * time.Minute, Delete: 5 * time.Minute, Poll: 5 * time.Second},
 		validate: validations{provisioningOnly: true, mokkaGPU: true, cisBenchmark: true},
 	}),
-	Entry("CAPD", Ordered, ContinueOnFailure, Label("capd", "happy-path", "kube-vip-route-withdrawal", "cert-renewal"), testSpec{
+	Entry("CAPD", Ordered, ContinueOnFailure, Label("capd", "happy-path", "kube-vip-route-withdrawal", "cert-renewal", "shared-material"), testSpec{
 		buildSpec: capdSpec,
 		shape: clusterShape{
 			controlPlaneConfig: &nvke.ControlPlaneConfigSpec{DesiredCount: 3},
@@ -133,7 +133,7 @@ var _ = DescribeTableSubtree("NVKE with backend", withNicoVMSReleaseEntries(
 			certificateRenewal: true, csrApproval: true, nodePoolLifecycle: true,
 			nodePoolCascade: true, nodeReplacement: true,
 			manualScaleDown: true, clusterConfig: true,
-			kubeVipRouteWithdrawal: true,
+			kubeVipRouteWithdrawal: true, sharedMaterial: true, sharedMaterialSourceDown: true,
 		},
 	}),
 	// The CLI row: the same CAPD lifecycle as the rows above, driven through the
@@ -408,6 +408,19 @@ var _ = DescribeTableSubtree("NVKE with backend", withNicoVMSReleaseEntries(
 		options:  nvke.Options{Provision: 10 * time.Minute, Delete: 5 * time.Minute, Poll: 5 * time.Second},
 		validate: validations{brownfieldOIDC: true},
 	}),
+	// Sealed shared material on nodes whose SPIRE agents attest with swtpm.
+	// The tpm-attestation label keeps it out of every lane without
+	// /dev/vtpmx; select it with `capd && tpm-attestation` on a host that
+	// has the device (README.md, "TPM attestation on CAPD").
+	Entry("CAPD with TPM attestation", Ordered, ContinueOnFailure, Label("capd", "tpm-attestation", "shared-material"), testSpec{
+		buildSpec: capdSpec,
+		shape: clusterShape{
+			controlPlaneConfig: &nvke.ControlPlaneConfigSpec{DesiredCount: 3},
+			workerPools:        []nvke.NodePoolSpec{{DesiredNodeCount: 1}},
+		},
+		options:  nvke.Options{Provision: 15 * time.Minute, Delete: 5 * time.Minute, Poll: 5 * time.Second},
+		validate: validations{provisioningOnly: true, sharedMaterial: true, tpmAttestation: true},
+	}),
 	Entry("nico-vms releases", Ordered, ContinueOnFailure, Label("nico-vms", "extended", "releases"), testSpec{
 		buildSpec: nicoVMSSpec,
 		shape: clusterShape{
@@ -668,6 +681,10 @@ func tenantSubtree(resolve managementResolver) func(spec testSpec) {
 				validateOIDCPostCreate(&test)
 			}
 			validateNodeReadinessPostCreate(&test, provision)
+			// Before any spec that replaces or adds a node.
+			if spec.validate.sharedMaterial {
+				validateSharedMaterial(&test, spec.validate.sharedMaterialSourceDown)
+			}
 			if spec.validate.cisBenchmark {
 				validateCISBenchmark(&test, "after creation")
 			}
@@ -972,6 +989,12 @@ type validations struct {
 	// kubeVipRouteWithdrawal stops one CAPD kube-apiserver and verifies kube-vip
 	// withdraws only that node's BGP path before restoring it.
 	kubeVipRouteWithdrawal bool
+	// sharedMaterial runs validateSharedMaterial. Docker-backed backends only:
+	// it reads node files with docker exec.
+	sharedMaterial bool
+	// sharedMaterialSourceDown adds validateSharedMaterialSourceDown to the
+	// sharedMaterial checks.
+	sharedMaterialSourceDown bool
 	// certificateRenewal forces certificate renewal on every control-plane node
 	// and verifies the cluster returns to Ready after each sequential restart.
 	certificateRenewal bool
