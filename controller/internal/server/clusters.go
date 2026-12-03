@@ -118,6 +118,10 @@ type clusterService struct {
 	managementNamespace string
 	// selfAdoptionEnabled serves SelfAdoptCluster (clusterSelfAdoptionEnabled). Off, it answers 400.
 	selfAdoptionEnabled bool
+	// sharedMaterialDefaultMode is the mode a create with no
+	// sharedMaterialMode stores (sharedMaterial.defaultMode). Empty means
+	// sealed.
+	sharedMaterialDefaultMode db.SharedMaterialMode
 }
 
 func NewClusterService(
@@ -222,6 +226,9 @@ func (s *clusterService) CreateCluster(ctx context.Context, req api.CreateCluste
 		if err := s.applyClusterDefaults(req.Body, &dbCluster); err != nil {
 			return err
 		}
+		// Not in DBClusterFromAPI: an adopted cluster goes through it too, and
+		// keeps the column default, legacy.
+		dbCluster.SharedMaterialMode = s.effectiveSharedMaterialMode(req.Body.SharedMaterialMode)
 		dbCluster.PodCIDR = network.podCIDR
 		dbCluster.ServiceCIDR = network.serviceCIDR.String()
 
@@ -488,6 +495,9 @@ func (s *clusterService) ValidateCreateClusterRequestFields(req *api.CreateClust
 	if err := s.validateCNIChoice(string(req.CniPlugin), req.CniVersion); err != nil {
 		return err
 	}
+	if err := s.validateSharedMaterialMode(req.SharedMaterialMode); err != nil {
+		return err
+	}
 
 	for _, nodePool := range nodePools {
 		if err := naming.ValidateNodeNamePrefix(req.Name, nodePool.NodeNamePrefix); err != nil {
@@ -513,6 +523,31 @@ func validateClusterName(name string) error {
 		return fmt.Errorf("cluster name must be %d characters or fewer so Kubernetes object names derived from it stay within limits", capi.ClusterNameMaxLength)
 	}
 	return nil
+}
+
+// validateSharedMaterialMode accepts no mode or sealed on create.
+func (s *clusterService) validateSharedMaterialMode(mode *api.CreateClusterRequestSharedMaterialMode) error {
+	if mode == nil {
+		return nil
+	}
+	switch *mode {
+	case api.CreateClusterRequestSharedMaterialModeSealed:
+		return nil
+	default:
+		return fmt.Errorf("invalid sharedMaterialMode %q: must be sealed", *mode)
+	}
+}
+
+// effectiveSharedMaterialMode returns the mode a validated create request
+// stores: the one it names, or this deployment's default when it names none.
+func (s *clusterService) effectiveSharedMaterialMode(mode *api.CreateClusterRequestSharedMaterialMode) db.SharedMaterialMode {
+	if mode != nil {
+		return db.SharedMaterialMode(*mode)
+	}
+	if s.sharedMaterialDefaultMode == "" {
+		return db.SharedMaterialModeSealed
+	}
+	return s.sharedMaterialDefaultMode
 }
 
 // validateCNIChoice checks a CNI plugin and version for create and adopt.
@@ -1590,6 +1625,7 @@ func APIClusterFromDB(dbCluster *db.Cluster) api.Cluster {
 		NodeAgentUpgrade: apiNodeAgentUpgradeFromDB(dbCluster.NodeAgentUpgrade),
 
 		ControlPlaneEndpoint: apiControlPlaneEndpointFromDB(dbCluster),
+		SharedMaterialMode:   api.SharedMaterialMode(dbCluster.SharedMaterialMode),
 	}
 }
 

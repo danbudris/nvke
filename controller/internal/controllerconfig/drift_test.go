@@ -132,6 +132,7 @@ var configMapOnly = []string{
 	"controlPlaneFailureDomainFallback.gracePeriod",
 	"kubeVip.localASN",
 	"kubeVip.staticPeerASN",
+	"sharedMaterial.defaultMode",
 }
 
 // chartDeployment is the template whose env block decides what the chart sets.
