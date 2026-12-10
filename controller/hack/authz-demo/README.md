@@ -86,8 +86,9 @@ Teleport flags.
 
 Section 6 creates nothing. Path IDs are random UUIDs, so a handler 404 shows
 the request got past authorization. `createCluster` names a provider the
-deployment doesn't support, and every other write names a resource that
-doesn't exist.
+deployment doesn't support. `selfAdoptCluster` runs as alice only while
+`clusterSelfAdoptionEnabled` is off, when its handler answers 400. Every other
+write names a resource that doesn't exist.
 
 The expired token is signed with the realm's own key, so the controller
 verifies it and refuses it for its `exp`. Teleport puts its own ES256 JWT in

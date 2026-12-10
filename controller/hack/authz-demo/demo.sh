@@ -256,12 +256,20 @@ case "${UNSUPPORTED}" in
   *) PROVIDER='"launchLayer":{"siteID":"authz-demo"}' ;;
 esac
 
+# selfAdoptCluster adopts the cluster the controller runs on. The handler
+# refuses it unless clusterSelfAdoptionEnabled is set, so alice's call is
+# skipped when it is.
+SELF_ADOPT="$(controller_config | yq '.clusterSelfAdoptionEnabled')"
+
 # body OPERATION: the smallest body the request validator accepts. None can
-# create anything: createCluster names an unsupported provider, and every
-# other write names a cluster or node pool that does not exist.
+# create anything: createCluster names an unsupported provider,
+# selfAdoptCluster runs only with self-adoption off, and every other write
+# names a cluster or node pool that does not exist.
 body() {
   case "$1" in
     createCluster) echo "{\"name\":\"authz-demo-probe\",\"controlPlaneKubernetesVersion\":\"1.34.2\",\"etcdEncrypted\":false,${PROVIDER}}" ;;
+    selfAdoptCluster) printf '{"name":"authz-demo-probe","etcdEncrypted":false,"nico":{"siteID":"%s","vpcID":"%s"}}' \
+      "$(uuidgen | tr '[:upper:]' '[:lower:]')" "$(uuidgen | tr '[:upper:]' '[:lower:]')" ;;
     createNodePool) printf '{"clusterID":"%s","name":"authz-demo-probe","nodeNamePrefix":"p","desiredNodeCount":0,"nico":{}}' "$(uuidgen | tr '[:upper:]' '[:lower:]')" ;;
     updateClusterSpireServer) echo '{"address":"192.0.2.1","port":30440}' ;;
     updateCluster | updateNodePool) echo '{}' ;;
@@ -291,6 +299,9 @@ while IFS=$'\t' read -r method path op; do
   if [[ "${op}" == createCluster && -z "${UNSUPPORTED}" ]]; then
     alice=-
     note="skipped: every provider is supported, so this would create a cluster"
+  elif [[ "${op}" == selfAdoptCluster && "${SELF_ADOPT}" == true ]]; then
+    alice=-
+    note="skipped: self-adoption is on, so this would adopt the cluster"
   else
     alice="$(call "${ALICE}" "${method}" "${real_path}" "${op}")"
     [[ "${method}" != GET ]] && authorized "${alice}" && note="authorized (handler answered ${alice})"
